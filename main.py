@@ -10,7 +10,7 @@ API:     POST /api/predict → risk prediction (threshold=0.40)
 
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import numpy as np
@@ -68,6 +68,13 @@ def index():
     with open("templates/index.html", encoding="utf-8") as f:
         return f.read()
 
+@app.get("/google76af76726b24800a.html", include_in_schema=False)
+def google_verification():
+    return FileResponse(
+        "google76af76726b24800a.html",
+        media_type="text/html"
+    )
+
 @app.get("/api/info")
 def get_info():
     return {
@@ -79,6 +86,8 @@ def get_info():
         "last_retrain":  STATE["last_retrain"],
         "ready":         STATE["model"] is not None,
     }
+
+
 
 
 # ── Predict ─────────────────────────────────────────────────────────────────────
