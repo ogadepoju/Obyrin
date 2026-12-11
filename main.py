@@ -2,9 +2,17 @@
 Obyrin -- PCOS risk screening API.
 
 Loads one versioned bundle (model_bundle.pkl, produced by train_ichi.py) at
-startup and serves stateless predictions. Requests are validated against the
-feature schema stored in the bundle: unknown or missing features are rejected
-instead of being silently imputed. Nothing is written to disk or logged.
+startup and serves stateless predictions. Every request is validated against
+the feature domains stored in the bundle:
+
+  * the feature set must match exactly (no missing or unknown names);
+  * yes/no and cycle answers must be one of their exact coded values;
+  * numeric answers must be finite and inside physiological plausibility bounds;
+  * age must be inside the range the model was developed for (18-48);
+  * weight and BMI must agree on a plausible adult height (catches lb sent as kg).
+
+Answers are not written to disk or logged by this application. The hosting
+platform keeps standard access logs (time, IP address, path), not request bodies.
 """
 
 import math
@@ -17,24 +25,28 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 bundle = joblib.load("model_bundle.pkl")
-IMPUTER = bundle["imputer"]
+IMPUTER = bundle["imputer"]  # validation guarantees no missing values; kept for pipeline parity
 SCALER = bundle.get("scaler")
 MODEL = bundle["model"]
 MODEL_NAME = bundle.get("model_name", "Logistic Regression")
 THRESHOLD = float(bundle["threshold"])
 FEATURES = list(bundle["feature_names"])
-RANGES = bundle.get("feature_ranges", {})
+DOMAINS = bundle["feature_domains"]
+HEIGHT = DOMAINS.get("_implied_height_m")
+AGE = DOMAINS.get("Age (yrs)", {})
 VERSION = bundle.get("version", "unversioned")
 
-# Allow some slack beyond the training range; reject only clearly impossible values.
-RANGE_SLACK = 0.5
-
 app = FastAPI(title="Obyrin - PCOS Risk Screening", version=VERSION)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
+                   allow_headers=["*"])
 
 
 def _norm(name: str) -> str:
     return " ".join(str(name).split())
+
+
+def _reject(msg: str, **extra):
+    raise HTTPException(422, {"error": msg, "version": VERSION, **extra})
 
 
 class PredictRequest(BaseModel):
@@ -54,37 +66,48 @@ def google_verification():
 
 @app.get("/api/info")
 def info():
-    return {"model": MODEL_NAME, "threshold": THRESHOLD,
-            "features": FEATURES, "version": VERSION}
+    return {"model": MODEL_NAME, "threshold": THRESHOLD, "features": FEATURES,
+            "age_range": [AGE.get("min"), AGE.get("max")], "version": VERSION}
 
 
 @app.post("/api/predict")
 def predict(req: PredictRequest):
     sent = {_norm(k): v for k, v in req.features.items()}
     expected = {_norm(f) for f in FEATURES}
-
     missing = sorted(expected - set(sent))
     unknown = sorted(set(sent) - expected)
     if missing or unknown:
-        raise HTTPException(422, {"error": "schema mismatch", "missing": missing,
-                                  "unknown": unknown, "version": VERSION})
+        _reject("schema mismatch", missing=missing, unknown=unknown)
 
-    row = []
+    row = {}
     for f in FEATURES:
+        raw = sent[_norm(f)]
+        if raw is None or isinstance(raw, bool):
+            _reject(f"'{f}' must be a number")
         try:
-            v = float(sent[_norm(f)])
+            v = float(raw)
         except (TypeError, ValueError):
-            raise HTTPException(422, {"error": f"'{f}' must be a number"})
+            _reject(f"'{f}' must be a number")
         if math.isnan(v) or math.isinf(v):
-            raise HTTPException(422, {"error": f"'{f}' must be finite"})
-        if f in RANGES:
-            lo, hi = RANGES[f]
-            span = (hi - lo) or 1.0
-            if v < lo - RANGE_SLACK * span or v > hi + RANGE_SLACK * span:
-                raise HTTPException(422, {"error": f"'{f}'={v} is outside the plausible range"})
-        row.append(v)
+            _reject(f"'{f}' must be finite")
+        d = DOMAINS[f]
+        if d["type"] == "categorical":
+            if v not in [float(x) for x in d["values"]]:
+                _reject(f"'{f}' must be one of {d['values']}")
+        elif not d["min"] <= v <= d["max"]:
+            if f == "Age (yrs)":
+                _reject("age outside the range this tool was developed for",
+                        age_range=[d["min"], d["max"]])
+            _reject(f"'{f}'={v} is outside the plausible range [{d['min']}, {d['max']}]")
+        row[f] = v
 
-    x = IMPUTER.transform(pd.DataFrame([row], columns=FEATURES))
+    if HEIGHT and "BMI" in row and "Weight (Kg)" in row:
+        h = math.sqrt(row["Weight (Kg)"] / row["BMI"])
+        if not HEIGHT["min"] <= h <= HEIGHT["max"]:
+            _reject(f"weight and BMI are inconsistent (implied height {h:.2f} m); "
+                    "check that weight is in kilograms")
+
+    x = IMPUTER.transform(pd.DataFrame([[row[f] for f in FEATURES]], columns=FEATURES))
     if SCALER is not None:
         x = SCALER.transform(x)
     p = float(MODEL.predict_proba(x)[0, 1])

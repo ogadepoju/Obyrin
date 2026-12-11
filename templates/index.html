@@ -376,18 +376,18 @@ body::after{
     <div class="splash-tagline">Know your body · Know your risk</div>
   </div>
   <p class="splash-brief">
-    Obyrin is a <strong>free, private machine learning driven PCOS risk screening tool</strong> — built for everyday women, not doctors.
+    Obyrin is a <strong>free, machine-learning-driven PCOS risk screening tool</strong> — built for everyday women, not doctors.
     Answer a few simple questions about your body and cycle, and we'll let you know if you may be at risk
     and whether it's worth visiting a healthcare professional.
   </p>
   <div class="splash-pills">
-    <span class="splash-pill">🔒 100% Private</span>
+    <span class="splash-pill">🔒 Answers not stored</span>
     <span class="splash-pill">⏱️ 3 Minutes</span>
     <span class="splash-pill">🌸 Plain English</span>
     <span class="splash-pill">🏥 Not a Diagnosis</span>
   </div>
   <button class="splash-cta" onclick="startApp()">Get Started →</button>
-  <p class="splash-disclaimer">For personal awareness only. Obyrin does not provide medical diagnoses.<br>Always consult a qualified healthcare professional for clinical assessment.<br>We use Google Analytics to count visits. Your answers are never stored or sent to it.</p>
+  <p class="splash-disclaimer">For personal awareness only. Obyrin does not provide medical diagnoses.<br>Always consult a qualified healthcare professional for clinical assessment.<br>For women aged 18–48. Your answers are used once to compute your result and are not saved.<br>We use Google Analytics to count page visits; your answers are not sent to it.</p>
 </div>
 
 <!-- Main App -->
@@ -435,7 +435,7 @@ body::after{
 // type: "yesno" | "number" | "scale" | "choice"
 const QUESTIONS = [
   {
-    id:"age", feature:"Age (yrs)", type:"number", min:10, max:60, step:1, unit:"years old",
+    id:"age", feature:"Age (yrs)", type:"number", min:18, max:48, step:1, unit:"years old",
     category:"body", catLabel:"About You",
     question:"How old are you?",
     hint:"Your age helps us understand your stage of life. PCOS can appear at any age after puberty but is most common in your 20s and 30s.",
@@ -746,6 +746,19 @@ function setHeightFt() {
   if (preview) preview.textContent = `= ${answers['Height(Cm) ']} cm`;
 }
 
+// ── Age range the model was developed for ───────────────────────────────────
+const AGE_MIN = 18, AGE_MAX = 48;
+function renderAgeStop(a) {
+  document.getElementById('main-area').innerHTML = `
+    <div class="q-card" style="text-align:center;padding:2.2rem 1.6rem">
+      <div style="font-size:2.2rem;margin-bottom:.8rem">🌸</div>
+      <p style="font-family:var(--serif);font-size:1.2rem;margin-bottom:.6rem">This tool isn't designed for your age</p>
+      <p style="color:var(--slate);font-size:.9rem;line-height:1.6">Obyrin was built from data on women aged ${AGE_MIN}–${AGE_MAX}, so its result would not be reliable for you.
+      If you have concerns about your periods, skin or hair, please speak to a doctor or nurse.</p>
+      <button class="btn-back" style="margin:1.3rem auto 0;display:block" onclick="renderQuestion(0)">← Change my age</button>
+    </div>`;
+}
+
 // ── Navigation ───────────────────────────────────────────────────────────────
 function goNext() {
   const q = QUESTIONS[current];
@@ -756,6 +769,10 @@ function goNext() {
     card.style.border = '2px solid var(--rose)';
     setTimeout(() => card.style.border = '1px solid var(--border)', 1200);
     return;
+  }
+  if (q.id === 'age') {
+    const a = answers[q.feature];
+    if (!Number.isFinite(a) || a < AGE_MIN || a > AGE_MAX) { renderAgeStop(a); return; }
   }
   if (current < QUESTIONS.length - 1) {
     current++;
@@ -841,10 +858,13 @@ function renderResult(data) {
   if (answers["Fast food (Y/N)"]        === 1) symptoms.push("High processed food intake");
 
   const bmi = answers["BMI"] || 0;
-  const bmiNote = bmi < 18.5 ? "Your BMI is in the underweight range."
-    : bmi < 25 ? "Your BMI is in the healthy range."
-    : bmi < 30 ? "Your BMI is in the overweight range, which can worsen PCOS symptoms."
-    : "Your BMI is in the obese range — weight management can significantly help reduce PCOS symptoms.";
+  const bmiNote = bmi < 18.5 ? "This is in the underweight range."
+    : bmi < 25 ? "This is in the healthy weight range."
+    : bmi < 30 ? "This is in the overweight range."
+    : "This is in the obese range.";
+  // Irregular periods plus excess hair growth together warrant a doctor's visit
+  // whatever the model says; never let a "Lower" result reassure in that case.
+  const keyPair = answers["Cycle(R/I)"] === 4 && answers["hair growth(Y/N)"] === 1;
 
   document.getElementById('progress-label').textContent = 'Your results';
 
@@ -860,7 +880,9 @@ function renderResult(data) {
           : 'Your risk of PCOS appears lower'}</h2>
         <p class="result-sub">${isHigh
           ? 'Your answers suggest some indicators associated with PCOS. We recommend speaking to a doctor for a proper check-up.'
-          : 'Your answers don\'t show strong PCOS indicators right now. Keep monitoring your health and speak to a doctor if anything changes.'}</p>
+          : keyPair
+            ? 'The overall screening score came out lower, but two of your answers are worth a doctor\'s attention (see below).'
+            : 'Your answers don\'t show strong PCOS indicators right now. Keep monitoring your health and speak to a doctor if anything changes.'}</p>
 
         <!-- Risk band: which side of the screening threshold, no percentage -->
         <div class="risk-bands" role="img" aria-label="${isHigh ? 'Elevated risk' : 'Lower risk'}">
@@ -891,20 +913,18 @@ function renderResult(data) {
           ${answers['_weight_lbs'] ? answers['_weight_lbs']+' lbs' : ''} 
           ${answers['_height_ft'] !== undefined ? '· '+answers['_height_ft']+"'"+(answers['_height_in']||0)+'"' : ''}
         </p>
-        <p>${bmiNote}</p>
+        <p>${bmiNote} <span style="font-size:.78rem;color:var(--slate)">(standard adult BMI categories)</span></p>
       </div>
 
       <!-- Hospital CTA -->
       ${isHigh ? `
       <div class="hospital-cta">
         <h3>🏥 Your next step: visit a doctor or gynaecologist</h3>
-        <p>This tool can only estimate risk — it cannot diagnose PCOS. A healthcare professional can confirm or rule it out with simple tests. Please don't delay if you're concerned.</p>
-        <div class="cta-tests">
-          <span class="cta-test">🔬 Blood hormone panel</span>
-          <span class="cta-test">🩻 Pelvic ultrasound</span>
-          <span class="cta-test">🩸 Insulin / glucose test</span>
-          <span class="cta-test">👩‍⚕️ Clinical examination</span>
-        </div>
+        <p>This tool can only estimate risk — it cannot diagnose PCOS. A doctor can assess you properly and decide what, if anything, needs checking. Please don't delay if you're concerned.</p>
+      </div>` : keyPair ? `
+      <div class="hospital-cta">
+        <h3>🏥 Please still see a doctor</h3>
+        <p>You told us you have <strong>irregular periods</strong> and <strong>unusual hair growth</strong>. Together, these are worth checking with a doctor or gynaecologist even though this screening result is lower. This tool can miss PCOS.</p>
       </div>` : `
       <div class="hospital-cta" style="background:linear-gradient(135deg,var(--sage-lt),#f0faf3);border-color:rgba(123,171,139,.4)">
         <h3 style="color:var(--sage)">💚 Keep taking care of yourself</h3>
