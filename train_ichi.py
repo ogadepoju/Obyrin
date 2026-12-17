@@ -303,6 +303,19 @@ def main():
            "diff": float(d.mean()), "diff_se": se(d), "kept_reduced": bool(keep_red)}
     Xp_tr, Xp_te = X_tr[pool], X_te[pool]
 
+    # Second burden ablation: do weight, height, BMI and hair loss earn their questions?
+    ABL2_DROP = ["Weight (Kg)", "Height(Cm)", "BMI", "Hair loss(Y/N)"]
+    pool2 = [c for c in pool if c not in ABL2_DROP]
+    base_lr = repeated_oof("Logistic Regression", Xp_tr, y_tr)
+    red2 = repeated_oof("Logistic Regression", X_tr[pool2], y_tr)
+    d2 = red2["auc"] - base_lr["auc"]
+    thr2 = pick_threshold(y_tr, red2["oof"])
+    f2 = make_pipe("Logistic Regression").fit(X_tr[pool2], y_tr)
+    p2 = f2.predict_proba(X_te[pool2])[:, 1]
+    abl2 = {"drop": ABL2_DROP, "base_auc": float(base_lr["auc"].mean()), "red_auc": float(red2["auc"].mean()),
+            "diff": float(d2.mean()), "diff_se": se(d2), "thr": thr2, "n_feat": len(f2.named_steps["select"].selected_),
+            "test_auc": float(roc_auc_score(y_te, p2)), "test": None}
+
     corr_sens = {cm: float(repeated_oof("Logistic Regression", Xp_tr, y_tr, cm)["auc"].mean()) for cm in CORR_GRID}
 
     # Model comparison (CV only).
@@ -332,6 +345,8 @@ def main():
                 float(np.max([r[k] for r in nest]))) for k in ["recall", "specificity", "precision", "auc"]}
     nthr = sorted(r["thr"] for r in nest)
     nmodels = {m: sum(r["model"] == m for r in nest) for m in set(r["model"] for r in nest)}
+
+    abl2["test"] = metrics_at(y_te, p2, abl2["thr"])
 
     # Final model, test set.
     final = make_pipe(chosen).fit(Xp_tr, y_tr)
@@ -384,6 +399,44 @@ def main():
         robust.append({"scenario": lab, "auc": float(np.mean(aucs)), "sens": float(np.mean(se_)),
                        "spec": float(np.mean(sp_)), "changed": float(np.mean(chg))})
 
+    # Directional self-report error (test set): symptoms misreported in one direction only.
+    def directional(Xd, rng, under_hirs=0.0, over=0.0):
+        Xq = Xd.copy()
+        yes = (Xq["hair growth(Y/N)"] == 1).values
+        Xq.loc[yes & (rng.random(len(Xq)) < under_hirs), "hair growth(Y/N)"] = 0
+        for c in ["Pimples(Y/N)", "Weight gain(Y/N)"]:
+            no = (Xq[c] == 0).values
+            Xq.loc[no & (rng.random(len(Xq)) < over), c] = 1
+        return Xq
+    for lab, kw in [("Hair growth under-reported, 50\\%", dict(under_hirs=0.5)),
+                    ("Acne, weight gain over-reported, 20\\%", dict(over=0.2))]:
+        aucs, se_, sp_, chg = [], [], [], []
+        for _ in range(N_PERTURB):
+            q = final.predict_proba(directional(X_te, rng, **kw)[pool])[:, 1]
+            m = metrics_at(y_te, q, thr)
+            aucs.append(roc_auc_score(y_te, q)); se_.append(m["recall"]); sp_.append(m["specificity"])
+            chg.append(((q >= thr) != base_pred).mean())
+        robust.append({"scenario": lab, "auc": float(np.mean(aucs)), "sens": float(np.mean(se_)),
+                       "spec": float(np.mean(sp_)), "changed": float(np.mean(chg)), "directional": True})
+
+    # Calibration of the full clinical model; decision-curve comparison; question-wording check.
+    cal_full = calib(y_te, pa)
+    dpts = np.round(np.arange(0.02, 0.81, 0.01), 2)
+    nb_m = net_benefit(y_te, p_te, dpts)
+    nb_a = y_te.mean() - (1 - y_te.mean()) * dpts / (1 - dpts)
+    short = np.maximum(nb_a, 0) - nb_m
+    dca = {"below": [float(x) for x in dpts[short > 0]], "max_short": float(max(short.max(), 0)),
+           "nb_thr": float(net_benefit(y_te, p_te, np.array([thr]))[0]),
+           "nb_all_thr": float(y_te.mean() - (1 - y_te.mean()) * thr / (1 - thr))}
+    Xc = X_te.copy(); Xc["Cycle length(days)"] = 28
+    pc = final.predict_proba(Xc[pool])[:, 1]
+    Xc_all = X_all.copy(); Xc_all["Cycle length(days)"] = 28
+    p_all = final.predict_proba(X_all[pool])[:, 1]; pc_all = final.predict_proba(Xc_all[pool])[:, 1]
+    cyc28 = {"test_pos": int(y_te.sum()), "test_flag": int(((p_te >= thr) & (y_te == 1)).sum()),
+             "test_flag28": int(((pc >= thr) & (y_te == 1)).sum()),
+             "all_pos": int(y_all.sum()), "all_flag": int(((p_all >= thr) & (y_all == 1)).sum()),
+             "all_flag28": int(((pc_all >= thr) & (y_all == 1)).sum())}
+
     # Subgroups (out-of-fold, training partition).
     bmi = X_tr["BMI"].values; age = X_tr["Age (yrs)"].values
     groups = [("BMI $<$23", bmi < 23), ("BMI 23--27.4", (bmi >= 23) & (bmi < 27.5)), ("BMI $\\geq$27.5", bmi >= 27.5),
@@ -392,9 +445,18 @@ def main():
     for lab, m in groups:
         yy, pp = y_tr[m], oof[m]
         mm = metrics_at(yy, pp, thr)
-        subg.append({"group": lab, "n": int(m.sum()), "pos": int(yy.sum()),
+        subg.append({"group": lab, "n": int(m.sum()), "pos": int(yy.sum()), "tp": int(mm["tp"]),
                      "auc": float(roc_auc_score(yy, pp)) if 0 < yy.sum() < len(yy) else float("nan"),
                      "sens": mm["recall"], "spec": mm["specificity"]})
+
+    # The missed cases aged 40-48: would the irregular-cycle + hair-growth notice have fired?
+    old = (age >= 40) & (y_tr == 1)
+    missed = old & (oof < thr)
+    Xm = X_tr[missed]
+    older = {"pos": int(old.sum()), "detected": int((old & (oof >= thr)).sum()), "missed": int(missed.sum()),
+             "missed_notice": int(((Xm["Cycle(R/I)"] == 4) & (Xm["hair growth(Y/N)"] == 1)).sum()),
+             "missed_regular": int((Xm["Cycle(R/I)"] == 2).sum()),
+             "missed_records": Xm[features].assign(oof=oof[missed]).to_dict("records")}
 
     # Sensitivity check: the one recoded cycle value.
     raw = pd.read_csv(args.data)
@@ -484,7 +546,8 @@ def main():
                 f" & Home, nested & Home, test & Full clinical, test \\\\\n\\midrule\n")
         f.write(f"Threshold & {nthr[0]:.2f}--{nthr[-1]:.2f} & {thr:.2f} & {thr_a:.2f} \\\\\n")
         for k, lab in [("auc", "ROC-AUC"), ("recall", "Sensitivity"), ("specificity", "Specificity"), ("precision", "Precision")]:
-            nv = f"{nsum[k][0]:.2f} ({nsum[k][1]:.2f}--{nsum[k][2]:.2f})"
+            nv = (f"{nsum[k][0]:.3f} ({nsum[k][1]:.3f}--{nsum[k][2]:.3f})" if k == "auc"
+                  else f"{nsum[k][0]:.2f} ({nsum[k][1]:.2f}--{nsum[k][2]:.2f})")
             hv = (f"{auc:.3f} {tci(ci['auc'])}" if k == "auc" else f"{t[k]:.2f} {tci(ci[k])}")
             fv = (f"{full_model['test_auc']:.3f} {tci(ci_a['auc'])}" if k == "auc" else f"{ta[k]:.2f} {tci(ci_a[k])}")
             f.write(f"{lab} & {nv} & {hv} & {fv} \\\\\n")
@@ -504,7 +567,7 @@ def main():
 
     with open(os.path.join(T, "robust.tex"), "w") as f:
         f.write("% Generated by train_ichi.py\n\\begin{table}[t]\n\\centering\n"
-                f"\\caption{{Robustness to simulated self-report error on the test set ({N_PERTURB} draws per scenario). ``Changed'' is the share of women whose result band differs from the unperturbed answer. Combined: weight $\\pm$2.3 kg, 5\\% flips, and cycle length $\\pm$1 day together.}}\n"
+                f"\\caption{{Robustness to simulated self-report error on the test set ({N_PERTURB} draws per scenario). ``Changed'' is the share of women whose result band differs from the unperturbed answer. Combined: weight $\\pm$2.3 kg, 5\\% flips, and cycle length $\\pm$1 day together. The last two rows change answers in one direction only.}}\n"
                 "\\label{tab:robust}\n\\footnotesize\n\\setlength{\\tabcolsep}{3pt}\n\\begin{tabular}{lcccc}\n\\toprule\n"
                 "Scenario & AUC & Sens. & Spec. & Changed \\\\\n\\midrule\n")
         f.write(f"None (reported answers) & {auc:.3f} & {sens:.2f} & {spec:.2f} & -- \\\\\n")
@@ -514,11 +577,11 @@ def main():
 
     with open(os.path.join(T, "subgroups.tex"), "w") as f:
         f.write("% Generated by train_ichi.py\n\\begin{table}[t]\n\\centering\n"
-                "\\caption{Subgroups, out-of-fold predictions on the training partition at the deployed threshold. BMI bands follow WHO cut-offs for Asian populations. Small groups: interpret with caution.}\n"
+                "\\caption{Subgroups, out-of-fold predictions on the training partition at the deployed threshold, which was chosen from these same predictions, so the estimates are mildly optimistic. BMI bands follow WHO cut-offs for Asian populations. Detected: cases flagged / cases in the group.}\n"
                 "\\label{tab:subgroups}\n\\footnotesize\n\\setlength{\\tabcolsep}{3pt}\n\\begin{tabular}{lccccc}\n\\toprule\n"
-                "Group & n & PCOS & AUC & Sens. & Spec. \\\\\n\\midrule\n")
+                "Group & n & Detected & AUC & Sens. & Spec. \\\\\n\\midrule\n")
         for s in subg:
-            f.write(f"{s['group']} & {s['n']} & {s['pos']} & {s['auc']:.2f} & {s['sens']:.2f} & {s['spec']:.2f} \\\\\n")
+            f.write(f"{s['group']} & {s['n']} & {s['tp']}/{s['pos']} & {s['auc']:.2f} & {s['sens']:.2f} & {s['spec']:.2f} \\\\\n")
         f.write("\\bottomrule\n\\end{tabular}\n\\end{table}\n")
 
     from collections import Counter
@@ -556,10 +619,24 @@ def main():
         "fullAucCI": tci(ci_a["auc"]), "fullCvAuc": f"{full_model['cv_auc']:.3f}",
         "aucDiff": f"{dauc[0]:.3f}", "aucDiffCI": f"[{dauc[1]:.3f}, {dauc[2]:.3f}]",
         "fullSpec": f"{ta['specificity']:.2f}", "fullSens": f"{ta['recall']:.2f}",
-        "robCombChanged": f"{100*robust[-1]['changed']:.1f}\\%", "robCombAuc": f"{robust[-1]['auc']:.3f}",
+        "robCombChanged": f"{100*robust[-3]['changed']:.1f}\\%", "robCombAuc": f"{robust[-3]['auc']:.3f}",
         "robMaxChanged": f"{100*max(r['changed'] for r in robust):.1f}\\%",
         "nRecodeFive": str(rec5), "aucDropFive": f"{auc_drop5:.3f}",
         "bundleSize": f"{os.path.getsize(bpath)/1024:.0f}~KB",
+        "ablTwoBase": f"{abl2['base_auc']:.3f}", "ablTwoAuc": f"{abl2['red_auc']:.3f}",
+        "ablTwoDiff": f"{abl2['diff']:+.3f}", "ablTwoSE": f"{abl2['diff_se']:.3f}", "ablTwoN": str(abl2["n_feat"]),
+        "ablTwoTestAuc": f"{abl2['test_auc']:.3f}",
+        "ablTwoCounts": f"{abl2['test']['tp']}/{abl2['test']['fn']}/{abl2['test']['fp']}/{abl2['test']['tn']}",
+        "dirHirsSens": f"{robust[-2]['sens']:.2f}", "dirHirsSpec": f"{robust[-2]['spec']:.2f}", "dirHirsChg": f"{100*robust[-2]['changed']:.1f}\\%",
+        "dirOverSens": f"{robust[-1]['sens']:.2f}", "dirOverSpec": f"{robust[-1]['spec']:.2f}", "dirOverChg": f"{100*robust[-1]['changed']:.1f}\\%",
+        "fullCitl": f"{cal_full[0]:+.2f}", "fullSlope": f"{cal_full[1]:.2f}",
+        "dcaBelow": (f"{min(dca['below']):.2f}--{max(dca['below']):.2f}" if dca["below"] else "none"),
+        "dcaShort": f"{dca['max_short']:.3f}", "nbThr": f"{dca['nb_thr']:.3f}", "nbAllThr": f"{dca['nb_all_thr']:.3f}",
+        "prevTest": f"{100*y_te.mean():.0f}\\%",
+        "cycTestPos": str(cyc28["test_pos"]), "cycTestFlag": str(cyc28["test_flag"]), "cycTestFlagTwentyEight": str(cyc28["test_flag28"]),
+        "cycAllPos": str(cyc28["all_pos"]), "cycAllFlag": str(cyc28["all_flag"]), "cycAllFlagTwentyEight": str(cyc28["all_flag28"]),
+        "oldPos": str(older["pos"]), "oldDet": str(older["detected"]), "oldMissed": str(older["missed"]),
+        "oldMissedNotice": str(older["missed_notice"]), "oldMissedRegular": str(older["missed_regular"]),
     }
     with open(os.path.join(O, "results.tex"), "w") as f:
         f.write("% Generated by train_ichi.py -- do not edit by hand.\n")
@@ -572,7 +649,8 @@ def main():
                "nested": nest, "nested_summary": nsum, "test": t, "ci95": ci, "roc_auc": auc, "pr_auc": prauc,
                "brier": brier, "citl": citl, "slope": slope, "full_model": full_model, "robustness": robust,
                "subgroups": subg, "recode5_n": rec5, "auc_drop5": auc_drop5, "domains": domains,
-               "coefficients": {c: float(v) for c, v in coefs.items()}}
+               "coefficients": {c: float(v) for c, v in coefs.items()},
+               "ablation2": abl2, "full_calibration": cal_full, "dca": dca, "cycle28": cyc28, "older_missed": older}
     with open(os.path.join(O, "run_summary.json"), "w") as f:
         json.dump(summary, f, indent=2, default=float)
     print(json.dumps({k: summary[k] for k in ["version", "chosen", "within_1se", "threshold", "thr_reps", "thr_by_target",

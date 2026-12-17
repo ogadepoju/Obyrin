@@ -11,7 +11,7 @@
   gtag('js', new Date());
   gtag('config', 'G-F8SB7JE432');
 </script>
-<title>Am I at risk of PCOS?</title>
+<title>Am I at risk of PMOS (formerly PCOS)?</title>
 <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -238,11 +238,16 @@ body::after{
 .result-sub{color:var(--slate);font-size:.9rem;line-height:1.6;max-width:380px;margin:0 auto}
 
 /* Risk band indicator (no percentage, to avoid false precision) */
-.risk-bands{display:flex;gap:6px;margin:1.5rem 0 .6rem}
-.risk-band{flex:1;padding:.55rem .4rem;border-radius:999px;font-size:.8rem;font-weight:700;text-align:center;
-  background:var(--border);color:var(--slate);opacity:.55}
-.risk-band.on-low{background:var(--sage);color:#fff;opacity:1}
-.risk-band.on-high{background:var(--rose);color:#fff;opacity:1}
+.risk-bands{display:flex;gap:3px;margin:1.5rem 0 .35rem;pointer-events:none}
+.risk-seg{flex:1;height:8px;background:var(--border);opacity:.6}
+.risk-seg:first-child{border-radius:4px 0 0 4px}.risk-seg:last-child{border-radius:0 4px 4px 0}
+.risk-seg.on-low{background:var(--sage);opacity:1}
+.risk-seg.on-high{background:var(--rose);opacity:1}
+.risk-caps{display:flex;justify-content:space-between;font-size:.75rem;color:var(--slate);margin-bottom:.7rem}
+.risk-caps .cap-on{font-weight:700;color:var(--ink,#333)}
+.caution-card{border-left:4px solid #e0a43a}
+.caution-card p{margin-top:.45rem}
+.med-note{background:#fff7e6;border:1px solid #f0d199;border-radius:10px;padding:.6rem .8rem;font-size:.85rem;line-height:1.5;margin-bottom:.8rem}
 .risk-note{font-size:.8rem;color:var(--slate);line-height:1.5;max-width:400px;margin:0 auto}
 /* Risk meter */
 .risk-meter{margin:1.5rem 0 .5rem}
@@ -376,7 +381,7 @@ body::after{
     <div class="splash-tagline">Know your body · Know your risk</div>
   </div>
   <p class="splash-brief">
-    Obyrin is a <strong>free, machine-learning-driven PCOS risk screening tool</strong> — built for everyday women, not doctors.
+    Obyrin is a <strong>free, machine-learning-driven risk screening tool for PMOS</strong> (polyendocrine metabolic ovarian syndrome, until 2026 called PCOS, polycystic ovary syndrome) — built for everyday women, not doctors.
     Answer a few simple questions about your body and cycle, and we'll let you know if you may be at risk
     and whether it's worth visiting a healthcare professional.
   </p>
@@ -409,7 +414,7 @@ body::after{
       </svg>
     </span>
     <h1 class="site-title" style="font-family:'Lora',Georgia,serif;font-size:1.9rem;font-weight:400;letter-spacing:.15em">obyrin</h1>
-    <p class="site-sub">A quick, friendly questionnaire to help you understand if you might be at risk of PCOS — in plain English, no medical degree needed.</p>
+    <p class="site-sub">A quick, friendly questionnaire to help you understand if you might be at risk of PMOS (formerly called PCOS) — in plain English, no medical degree needed.</p>
   </header>
 
   <!-- Progress -->
@@ -438,7 +443,7 @@ const QUESTIONS = [
     id:"age", feature:"Age (yrs)", type:"number", min:18, max:48, step:1, unit:"years old",
     category:"body", catLabel:"About You",
     question:"How old are you?",
-    hint:"Your age helps us understand your stage of life. PCOS can appear at any age after puberty but is most common in your 20s and 30s.",
+    hint:"Your age helps us understand your stage of life. PMOS can appear at any age after puberty but is most common in your 20s and 30s.",
     default:25,
   },
   {
@@ -456,63 +461,73 @@ const QUESTIONS = [
     defaultFt:5, defaultIn:4,
   },
   {
-    id:"cycle", feature:"Cycle(R/I)", type:"choice",
+    id:"hormone_med", feature:"_hormone_med", type:"choice",
+    options:[
+      {label:"💊 Yes", hint:"I take one now", value:1},
+      {label:"🚫 No", hint:"I don't take any", value:0},
+    ],
+    category:"cycle", catLabel:"Your Cycle",
+    question:"Do you currently take hormonal birth control or another medicine that affects your hormones?",
+    hint:"For example the pill, patch, ring, injection, implant or hormonal IUD, or a medicine prescribed for acne or unwanted hair. These can make periods regular and reduce acne or hair growth, which can hide signs of PMOS.",
+  },
+  {
+    id:"cycle", feature:"Cycle(R/I)", type:"choice", beforeMed:true,
     options:[
       {label:"⏱️ Regular", hint:"Comes roughly every 21–35 days, fairly predictable", value:2},
       {label:"🔀 Irregular", hint:"Unpredictable, skips months, or very frequent", value:4},
     ],
     category:"cycle", catLabel:"Your Cycle",
     question:"How would you describe your menstrual cycle?",
-    hint:"A regular cycle comes roughly every 21–35 days. Irregular means it's unpredictable, skips months, or comes very frequently. Irregular periods are one of the key signs of PCOS.",
+    hint:"A regular cycle comes roughly every 21–35 days. Irregular means it's unpredictable, skips months, or comes very frequently. Irregular periods are one of the key signs of PMOS.",
   },
   {
-    id:"cycle_len", feature:"Cycle length(days)", type:"number", min:1, max:12, step:1, unit:"days",
+    id:"cycle_len", beforeMed:true, feature:"Cycle length(days)", type:"number", min:1, max:12, step:1, unit:"days",
     category:"cycle", catLabel:"Your Cycle",
     question:"How many days does your period usually last?",
     hint:"Count the days of bleeding, from the first day to the last. Most periods last 3–7 days. If it varies, use your usual number.",
     default:5,
   },
   {
-    id:"weight_gain", feature:"Weight gain(Y/N)", type:"yesno",
+    id:"weight_gain", beforeMed:true, feature:"Weight gain(Y/N)", type:"yesno",
     yesVal:1, noVal:0,
     category:"symptoms", catLabel:"Symptoms",
     question:"Have you been gaining weight lately, especially around your belly, even though your eating habits haven't changed much?",
-    hint:"Unexplained weight gain — particularly around the mid-section — can be linked to insulin resistance, which is common in PCOS. This is different from gaining weight after eating more or exercising less.",
+    hint:"Unexplained weight gain — particularly around the mid-section — can be linked to insulin resistance, which is common in PMOS. This is different from gaining weight after eating more or exercising less.",
   },
   {
-    id:"hair_growth", feature:"hair growth(Y/N)", type:"yesno",
+    id:"hair_growth", beforeMed:true, feature:"hair growth(Y/N)", type:"yesno",
     yesVal:1, noVal:0,
     category:"symptoms", catLabel:"Symptoms",
     question:"Have you noticed unusual hair growth on your face, chest, back, or stomach?",
     hint:"This is called hirsutism. It's caused by higher-than-normal levels of male hormones (androgens). Think dark or coarse hairs on the chin, upper lip, around the nipples, or lower abdomen.",
   },
   {
-    id:"skin", feature:"Skin darkening (Y/N)", type:"yesno",
+    id:"skin", beforeMed:true, feature:"Skin darkening (Y/N)", type:"yesno",
     yesVal:1, noVal:0,
     category:"symptoms", catLabel:"Symptoms",
     question:"Have you noticed dark, velvety patches of skin — especially on the back of your neck, armpits, or groin?",
-    hint:"This is called acanthosis nigricans. It looks like a dark, slightly raised, soft patch of skin. It's a common sign of insulin resistance, which is closely linked to PCOS.",
+    hint:"This is called acanthosis nigricans. It looks like a dark, slightly raised, soft patch of skin. It's a common sign of insulin resistance, which is closely linked to PMOS.",
   },
   {
-    id:"hair_loss", feature:"Hair loss(Y/N)", type:"yesno",
+    id:"hair_loss", beforeMed:true, feature:"Hair loss(Y/N)", type:"yesno",
     yesVal:1, noVal:0,
     category:"symptoms", catLabel:"Symptoms",
     question:"Have you been experiencing hair thinning or loss on your scalp — especially at the top or front?",
-    hint:"PCOS-related hair loss is called androgenic alopecia. It's different from normal shedding — you may notice more hair on your pillow, in the shower drain, or your hair parting getting wider.",
+    hint:"PMOS-related hair loss is called androgenic alopecia. It's different from normal shedding — you may notice more hair on your pillow, in the shower drain, or your hair parting getting wider.",
   },
   {
-    id:"pimples", feature:"Pimples(Y/N)", type:"yesno",
+    id:"pimples", beforeMed:true, feature:"Pimples(Y/N)", type:"yesno",
     yesVal:1, noVal:0,
     category:"symptoms", catLabel:"Symptoms",
     question:"Do you get persistent or severe acne, particularly on your jaw, chin, or lower cheeks?",
-    hint:"Hormonal acne linked to PCOS tends to appear on the lower face — jaw, chin, and sides of the cheeks. It often flares around your period and doesn't respond well to typical skincare.",
+    hint:"Hormonal acne linked to PMOS tends to appear on the lower face — jaw, chin, and sides of the cheeks. It often flares around your period and doesn't respond well to typical skincare.",
   },
   {
     id:"fastfood", feature:"Fast food (Y/N)", type:"yesno",
     yesVal:1, noVal:0,
     category:"lifestyle", catLabel:"Lifestyle",
     question:"Do you eat fast food or highly processed meals several times a week?",
-    hint:"Diets high in processed foods can worsen insulin resistance, which is a major driver of PCOS symptoms. This includes things like takeaways, ready meals, sugary drinks, and packaged snacks.",
+    hint:"Diets high in processed foods can worsen insulin resistance, which is a major driver of PMOS symptoms. This includes things like takeaways, ready meals, sugary drinks, and packaged snacks.",
   },
 ];
 
@@ -557,6 +572,9 @@ function renderQuestion(idx) {
   document.getElementById('progress-fill').style.width = pct + '%';
 
   let inputHTML = '';
+  const medNote = (q.beforeMed && answers['_hormone_med'] === 1)
+    ? `<div class="med-note">💊 Because you take hormone medicine, please answer as things were <strong>before you started it</strong>. If you can't remember, give your best guess.</div>`
+    : '';
 
   if (q.type === 'yesno') {
     const curVal = answers[q.feature];
@@ -659,6 +677,7 @@ function renderQuestion(idx) {
   document.getElementById('main-area').innerHTML = `
     <div class="q-card">
       <span class="q-category ${CAT_STYLE[q.category]}">${q.catLabel}</span>
+      ${medNote}
       <p class="q-text">${q.question}</p>
       <div class="q-hint">💡 <strong>What does this mean?</strong> ${q.hint}</div>
       ${inputHTML}
@@ -746,17 +765,62 @@ function setHeightFt() {
   if (preview) preview.textContent = `= ${answers['Height(Cm) ']} cm`;
 }
 
-// ── Age range the model was developed for ───────────────────────────────────
+// ── Answers the tool cannot score: a gentle stop, never "your answer is wrong" ─
 const AGE_MIN = 18, AGE_MAX = 48;
-function renderAgeStop(a) {
+function renderStop(title, body, backIdx, backLabel) {
   document.getElementById('main-area').innerHTML = `
     <div class="q-card" style="text-align:center;padding:2.2rem 1.6rem">
       <div style="font-size:2.2rem;margin-bottom:.8rem">🌸</div>
-      <p style="font-family:var(--serif);font-size:1.2rem;margin-bottom:.6rem">This tool isn't designed for your age</p>
-      <p style="color:var(--slate);font-size:.9rem;line-height:1.6">Obyrin was built from data on women aged ${AGE_MIN}–${AGE_MAX}, so its result would not be reliable for you.
-      If you have concerns about your periods, skin or hair, please speak to a doctor or nurse.</p>
-      <button class="btn-back" style="margin:1.3rem auto 0;display:block" onclick="renderQuestion(0)">← Change my age</button>
+      <p style="font-family:var(--serif);font-size:1.2rem;margin-bottom:.6rem">${title}</p>
+      <p style="color:var(--slate);font-size:.9rem;line-height:1.6">${body}</p>
+      <button class="btn-back" style="margin:1.3rem auto 0;display:block" onclick="current=${backIdx};renderQuestion(${backIdx})">← ${backLabel}</button>
     </div>`;
+}
+function renderAgeStop(a) {
+  renderStop("This tool isn't designed for your age",
+    `Obyrin was built from data on women aged ${AGE_MIN}–${AGE_MAX}, so its result would not be reliable for you. If you have concerns about your periods, skin or hair, please speak to a doctor or nurse.`,
+    0, "Change my age");
+}
+function checkCanScore(q) {
+  const i = QUESTIONS.indexOf(q);
+  if (q.id === 'age') {
+    const a = answers[q.feature];
+    if (!Number.isFinite(a) || a < AGE_MIN || a > AGE_MAX) { renderAgeStop(a); return false; }
+  }
+  if (q.id === 'weight') {
+    const lbs = answers['_weight_lbs'] ?? q.default;
+    if (lbs < 66 || lbs > 440) {
+      renderStop("We can't score this weight",
+        "Obyrin can only work with weights between 66 and 440 lb. If you entered your weight by mistake, go back and change it. If it is right, please talk to a doctor about any symptoms you have.",
+        i, "Check my weight");
+      return false;
+    }
+  }
+  if (q.id === 'height') {
+    const cm = answers['Height(Cm) '];
+    if (cm !== undefined && (cm < 130 || cm > 210)) {
+      renderStop("We can't score this height",
+        "Obyrin can only work with heights between 4'3\" and 6'11\". If you entered your height by mistake, go back and change it.",
+        i, "Check my height");
+      return false;
+    }
+  }
+  if (q.id === 'cycle_len') {
+    const d = answers[q.feature];
+    if (!Number.isFinite(d) || d < 1) {
+      renderStop("Please enter at least 1 day",
+        "Count the days of bleeding in a usual period. If you haven't had a period for several months, choose <strong>Irregular</strong> on the previous question and enter the number of days your last period lasted.",
+        i, "Change my answer");
+      return false;
+    }
+    if (d > 12) {
+      renderStop("Long periods are worth checking with a doctor",
+        "Bleeding that lasts longer than 12 days is outside what Obyrin was built from, so it can't give you a reliable result. Periods that last much longer than usual are worth discussing with a doctor or nurse in their own right.",
+        i, "Change my answer");
+      return false;
+    }
+  }
+  return true;
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────────
@@ -770,10 +834,7 @@ function goNext() {
     setTimeout(() => card.style.border = '1px solid var(--border)', 1200);
     return;
   }
-  if (q.id === 'age') {
-    const a = answers[q.feature];
-    if (!Number.isFinite(a) || a < AGE_MIN || a > AGE_MAX) { renderAgeStop(a); return; }
-  }
+  if (!checkCanScore(q)) return;
   if (current < QUESTIONS.length - 1) {
     current++;
     renderQuestion(current);
@@ -835,9 +896,8 @@ async function submitAnswers() {
     console.error("❌ Predict error:", e);
     document.getElementById('main-area').innerHTML = `
       <div class="q-card" style="text-align:center;padding:2rem">
-        <p style="font-family:var(--serif);font-size:1.1rem;color:var(--rose)">⚠️ Something went wrong</p>
-        <p style="color:var(--slate);font-size:.85rem;margin-top:.5rem;word-break:break-word">${e.message}</p>
-        <p style="color:var(--slate);font-size:.8rem;margin-top:.5rem">Open your browser's console (F12) for details.</p>
+        <p style="font-family:var(--serif);font-size:1.1rem;color:var(--rose)">⚠️ We couldn't work out a result</p>
+        <p style="color:var(--slate);font-size:.88rem;margin-top:.5rem;line-height:1.6">This can happen if the connection drops or an answer is outside what Obyrin can score. Please try again, or go back and check your answers.</p>
         <button class="btn-next" style="margin:1.2rem auto 0;display:block" onclick="submitAnswers()">Try Again</button>
       </div>`;
   }
@@ -865,6 +925,13 @@ function renderResult(data) {
   // Irregular periods plus excess hair growth together warrant a doctor's visit
   // whatever the model says; never let a "Lower" result reassure in that case.
   const keyPair = answers["Cycle(R/I)"] === 4 && answers["hair growth(Y/N)"] === 1;
+  const onMed   = answers["_hormone_med"] === 1;
+  const over40  = (answers["Age (yrs)"] || 0) >= 40;
+  const outside = (data.outside_training_range || []).length > 0;
+  const notes = [];
+  if (onMed) notes.push("You take hormone medicine, so this result depends on how well you remembered things before you started it. Hormone medicine can hide signs of PMOS, so a doctor is the best person to assess you.");
+  if (over40 && !isHigh) notes.push("Obyrin is less accurate for women in their 40s: in testing it missed more cases in this age group. If you have any of the symptoms we asked about, please see a doctor.");
+  if (outside) notes.push("Some of your answers are outside the range of the data Obyrin was built from, so this result is less certain than usual.");
 
   document.getElementById('progress-label').textContent = 'Your results';
 
@@ -876,34 +943,41 @@ function renderResult(data) {
         <span class="result-emoji">${isHigh ? '⚠️' : '🟢'}</span>
         <div class="result-label ${isHigh ? 'label-high' : 'label-low'}">${isHigh ? 'Elevated Risk' : 'Lower Risk'}</div>
         <h2 class="result-title">${isHigh
-          ? 'You may be at elevated risk of PCOS'
-          : 'Your risk of PCOS appears lower'}</h2>
+          ? 'You may be at elevated risk of PMOS (formerly PCOS)'
+          : 'Your risk of PMOS (formerly PCOS) appears lower'}</h2>
         <p class="result-sub">${isHigh
-          ? 'Your answers suggest some indicators associated with PCOS. We recommend speaking to a doctor for a proper check-up.'
+          ? 'Your answers suggest some indicators associated with PMOS. We recommend speaking to a doctor for a proper check-up.'
           : keyPair
             ? 'The overall screening score came out lower, but two of your answers are worth a doctor\'s attention (see below).'
-            : 'Your answers don\'t show strong PCOS indicators right now. Keep monitoring your health and speak to a doctor if anything changes.'}</p>
+            : 'Your answers don\'t show strong PMOS indicators right now. Keep monitoring your health and speak to a doctor if anything changes.'}</p>
 
         <!-- Risk band: which side of the screening threshold, no percentage -->
-        <div class="risk-bands" role="img" aria-label="${isHigh ? 'Elevated risk' : 'Lower risk'}">
-          <div class="risk-band ${isHigh ? '' : 'on-low'}">Lower risk</div>
-          <div class="risk-band ${isHigh ? 'on-high' : ''}">Elevated risk</div>
+        <div class="risk-bands" role="img" aria-label="Your screening result: ${isHigh ? 'elevated risk' : 'lower risk'}">
+          <div class="risk-seg ${isHigh ? '' : 'on-low'}"></div>
+          <div class="risk-seg ${isHigh ? 'on-high' : ''}"></div>
         </div>
+        <div class="risk-caps"><span class="${isHigh ? '' : 'cap-on'}">Lower risk${isHigh ? '' : ' ← you'}</span><span class="${isHigh ? 'cap-on' : ''}">${isHigh ? 'you → ' : ''}Elevated risk</span></div>
         <p class="risk-note">${isHigh
-          ? 'This is a screening result, not a diagnosis. Many people with an elevated result turn out not to have PCOS. A doctor can tell you for sure.'
-          : 'This is a screening result, not a diagnosis. A lower result does not rule PCOS out.'}</p>
+          ? 'This is a screening result, not a diagnosis. Many people with an elevated result turn out not to have PMOS. A doctor can tell you for sure.'
+          : 'This is a screening result, not a diagnosis. A lower result does not rule PMOS out.'}</p>
       </div>
+
+      ${notes.length ? `
+      <div class="r-card caution-card">
+        <div class="r-card-title">ℹ️ Please read</div>
+        ${notes.map(n => `<p>${n}</p>`).join('')}
+      </div>` : ''}
 
       <!-- Symptoms noticed -->
       ${symptoms.length > 0 ? `
       <div class="r-card">
         <div class="r-card-title">🔍 Indicators from your answers</div>
         <ul>${symptoms.map(s=>`<li>${s}</li>`).join('')}</ul>
-        <p style="margin-top:.6rem;font-size:.82rem;color:var(--slate)">These are potential PCOS-related indicators, not a confirmed diagnosis. A doctor will assess these properly.</p>
+        <p style="margin-top:.6rem;font-size:.82rem;color:var(--slate)">These are potential PMOS-related indicators, not a confirmed diagnosis. A doctor will assess these properly.</p>
       </div>` : `
       <div class="r-card">
         <div class="r-card-title">✅ No strong indicators flagged</div>
-        <p>Your answers didn't highlight typical PCOS symptoms. Continue to monitor your health and see a doctor if your cycle changes or new symptoms appear.</p>
+        <p>Your answers didn't highlight typical PMOS symptoms. Continue to monitor your health and see a doctor if your cycle changes or new symptoms appear.</p>
       </div>`}
 
       <!-- BMI card -->
@@ -920,15 +994,15 @@ function renderResult(data) {
       ${isHigh ? `
       <div class="hospital-cta">
         <h3>🏥 Your next step: visit a doctor or gynaecologist</h3>
-        <p>This tool can only estimate risk — it cannot diagnose PCOS. A doctor can assess you properly and decide what, if anything, needs checking. Please don't delay if you're concerned.</p>
+        <p>This tool can only estimate risk — it cannot diagnose PMOS. A doctor can assess you properly and decide what, if anything, needs checking. Please don't delay if you're concerned.</p>
       </div>` : keyPair ? `
       <div class="hospital-cta">
         <h3>🏥 Please still see a doctor</h3>
-        <p>You told us you have <strong>irregular periods</strong> and <strong>unusual hair growth</strong>. Together, these are worth checking with a doctor or gynaecologist even though this screening result is lower. This tool can miss PCOS.</p>
+        <p>You told us you have <strong>irregular periods</strong> and <strong>unusual hair growth</strong>. Together, these are worth checking with a doctor or gynaecologist even though this screening result is lower. This tool can miss PMOS.</p>
       </div>` : `
       <div class="hospital-cta" style="background:linear-gradient(135deg,var(--sage-lt),#f0faf3);border-color:rgba(123,171,139,.4)">
         <h3 style="color:var(--sage)">💚 Keep taking care of yourself</h3>
-        <p>Even with a lower risk result, it's still worth speaking to a doctor if you have symptoms like irregular periods, unexpected hair changes, or persistent acne. PCOS can present differently in different people.</p>
+        <p>Even with a lower risk result, it's still worth speaking to a doctor if you have symptoms like irregular periods, unexpected hair changes, or persistent acne. PMOS can present differently in different people.</p>
       </div>`}
 
       <!-- Actions -->
@@ -949,7 +1023,7 @@ function renderResult(data) {
 function copyResult() {
   if (!lastResult) return;
   const label   = lastResult.prediction === 1 ? 'Elevated Risk' : 'Lower Risk';
-  const text = `Obyrin — PCOS Risk Screening Result\n${'─'.repeat(38)}\nRisk Level: ${label}\n\nThis is not a medical diagnosis. Generated by Obyrin — for personal awareness only. Please consult a qualified healthcare professional.`;
+  const text = `Obyrin — PMOS Risk Screening Result\n${'─'.repeat(38)}\nRisk Level: ${label}\n\nThis is not a medical diagnosis. Generated by Obyrin — for personal awareness only. Please consult a qualified healthcare professional.`;
   navigator.clipboard.writeText(text).then(() => {
     const btn = document.querySelector('.btn-share');
     btn.textContent = '✅ Copied!';

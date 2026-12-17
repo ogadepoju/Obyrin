@@ -11,6 +11,11 @@ the feature domains stored in the bundle:
   * age must be inside the range the model was developed for (18-48);
   * weight and BMI must agree on a plausible adult height (catches lb sent as kg).
 
+Plausible values beyond the range seen in training (e.g. BMI above ~39) are
+accepted but clipped to the training range before scoring, so the linear model
+does not extrapolate; the response lists them in `outside_training_range` and
+the client tells the user the result is less certain.
+
 Answers are not written to disk or logged by this application. The hosting
 platform keeps standard access logs (time, IP address, path), not request bodies.
 """
@@ -107,6 +112,13 @@ def predict(req: PredictRequest):
             _reject(f"weight and BMI are inconsistent (implied height {h:.2f} m); "
                     "check that weight is in kilograms")
 
+    outside = []
+    for f in FEATURES:
+        d = DOMAINS[f]
+        if d["type"] == "numeric" and f != "Age (yrs)" and not d["train_min"] <= row[f] <= d["train_max"]:
+            outside.append(f)
+            row[f] = min(max(row[f], d["train_min"]), d["train_max"])
+
     x = IMPUTER.transform(pd.DataFrame([[row[f] for f in FEATURES]], columns=FEATURES))
     if SCALER is not None:
         x = SCALER.transform(x)
@@ -117,4 +129,5 @@ def predict(req: PredictRequest):
             "probability": [round(1 - p, 4), round(p, 4)],  # [no PCOS, PCOS]
             "threshold_used": THRESHOLD,
             "model": MODEL_NAME,
-            "model_version": VERSION}
+            "model_version": VERSION,
+            "outside_training_range": outside}
